@@ -16,6 +16,8 @@ export default function HomePage() {
   const [loteActivo, setLoteActivo] = useState<any>(null)
   const [inventarioDisponible, setInventarioDisponible] = useState<any[]>([])
   const [resumenEmbolsar, setResumenEmbolsar] = useState<any[]>([])
+  const [avanceEmbolsado, setAvanceEmbolsado] = useState<Record<string, number>>({})
+  const [actualizandoEmbolsado, setActualizandoEmbolsado] = useState<string | null>(null)
   const [totales, setTotales] = useState({ 
     clientes: 0, 
     recaudar: 0, 
@@ -64,7 +66,7 @@ export default function HomePage() {
       .select(`
         id, estado, total, franja_entrega, notas,
         clientes ( nombre, telefono, zonas_entrega(nombre, color) ),
-        pedido_items ( cantidad_promos, producto_id, subtotal )
+        pedido_items ( id, cantidad_promos, producto_id, subtotal, embolsado )
       `)
       .eq('lote_id', lote.id)
       .neq('estado', 'cancelado')
@@ -119,7 +121,7 @@ export default function HomePage() {
       setInventarioDisponible(resumenInv)
 
       // D. Calcular Resumen para Embolsar Agrupado
-      const agrupado: { [key: string]: { [cantidad: number]: number } } = {}
+      const agrupado: { [key: string]: { [cantidad: number]: { clientes: number; embolsados: number; itemIds: number[] } } } = {}
       
       pedidosData.forEach(pedido => {
         pedido.pedido_items.forEach((item: any) => {
@@ -128,27 +130,38 @@ export default function HomePage() {
             if (!agrupado[prod.nombre]) agrupado[prod.nombre] = {}
             // Redondeamos por si hay decimales (naranjas sueltas)
             const cant = Math.round(item.cantidad_promos * 100) / 100
-            if (!agrupado[prod.nombre][cant]) agrupado[prod.nombre][cant] = 0
-            agrupado[prod.nombre][cant] += 1
+            if (!agrupado[prod.nombre][cant]) agrupado[prod.nombre][cant] = { clientes: 0, embolsados: 0, itemIds: [] }
+            const grupo = agrupado[prod.nombre][cant]
+            grupo.clientes += 1
+            if (item.embolsado) grupo.embolsados += 1
+            grupo.itemIds.push(item.id)
           }
         })
       })
 
       const resumenArray = Object.keys(agrupado).map(nombreProd => {
-        const cantidades = Object.entries(agrupado[nombreProd]).map(([cant, clientes]) => ({
+        const cantidades = Object.entries(agrupado[nombreProd]).map(([cant, grupo]) => ({
           cantidad: Number(cant),
-          clientes: clientes
+          clientes: grupo.clientes,
+          embolsados: grupo.embolsados,
+          itemIds: grupo.itemIds
         })).sort((a, b) => b.cantidad - a.cantidad) // Ordenar de mayor a menor
 
         const prodInfo = prods.find(p => p.nombre === nombreProd)
         
         return {
+          productoId: prodInfo?.id,
           nombre: nombreProd,
           tipoVenta: prodInfo?.tipo_venta,
           detalles: cantidades
         }
       })
       setResumenEmbolsar(resumenArray)
+      const avance: Record<string, number> = {}
+      resumenArray.forEach(producto => producto.detalles.forEach((detalle: any) => {
+        avance[`${producto.productoId}:${detalle.cantidad}`] = detalle.embolsados
+      }))
+      setAvanceEmbolsado(avance)
 
       setTotales({
         clientes: clientesUnicos.size,
@@ -158,6 +171,29 @@ export default function HomePage() {
       })
     }
     setCargando(false)
+  }
+
+  async function actualizarAvance(key: string, itemIds: number[], embolsados: number, nuevoAvance: number) {
+    const objetivo = Math.max(0, Math.min(itemIds.length, nuevoAvance))
+    if (objetivo === embolsados) return
+    const idsActualizar = objetivo > embolsados
+      ? itemIds.slice(embolsados, objetivo)
+      : [itemIds[embolsados - 1]]
+    if (idsActualizar.length === 0 || idsActualizar.some(id => !id)) return
+    setActualizandoEmbolsado(key)
+    const { error } = await supabase.from('pedido_items').update({ embolsado: objetivo > embolsados }).in('id', idsActualizar)
+    if (error) {
+      alert('No se pudo guardar el estado de embolsado: ' + error.message)
+    } else {
+      setAvanceEmbolsado(prev => ({ ...prev, [key]: objetivo }))
+      setResumenEmbolsar(prev => prev.map(producto => ({
+        ...producto,
+        detalles: producto.detalles.map((detalle: any) =>
+          `${producto.productoId}:${detalle.cantidad}` === key ? { ...detalle, embolsados: objetivo } : detalle
+        )
+      })))
+    }
+    setActualizandoEmbolsado(null)
   }
 
   const generarPDF = () => {
@@ -403,10 +439,28 @@ export default function HomePage() {
                     <ul className="space-y-1">
                       {item.detalles.map((det: any, i: number) => {
                         const unidad = item.tipoVenta === 'libras' ? 'libras' : item.tipoVenta === 'cajitas' ? 'cajitas' : 'promos'
+                        const key = `${item.productoId}:${det.cantidad}`
+                        const embolsados = avanceEmbolsado[key] ?? det.embolsados ?? 0
+                        const completo = embolsados >= det.clientes
                         return (
-                          <li key={i} className="flex justify-between text-sm">
-                            <span className="text-gray-600">{det.clientes} cliente(s) quieren:</span>
-                            <span className="font-bold text-gray-800">{det.cantidad} {unidad}</span>
+                          <li key={i} className={`rounded-xl border p-3 space-y-3 ${completo ? 'border-green-200 bg-green-50' : 'border-gray-200 bg-white'}`}>
+                            <div className="flex items-center justify-between gap-3 text-sm">
+                              <span className="text-gray-600">{det.clientes} cliente(s) × {det.cantidad} {unidad}</span>
+                              <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${completo ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>
+                                {completo ? '✓ Listo' : `${embolsados}/${det.clientes} listas`}
+                              </span>
+                            </div>
+                            <div className="h-2 overflow-hidden rounded-full bg-gray-100" role="progressbar" aria-valuenow={embolsados} aria-valuemin={0} aria-valuemax={det.clientes} aria-label={`Bolsas listas de ${item.nombre}`}>
+                              <div className="h-full rounded-full bg-green-500 transition-all" style={{ width: `${Math.min(100, (embolsados / det.clientes) * 100)}%` }} />
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs text-gray-500">Preparar {det.cantidad} {unidad} por cliente</span>
+                              <div className="flex gap-2">
+                                {embolsados > 0 && <button type="button" disabled={actualizandoEmbolsado === key} onClick={() => actualizarAvance(key, det.itemIds, embolsados, embolsados - 1)} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50">Deshacer 1</button>}
+                                {!completo && <button type="button" disabled={actualizandoEmbolsado === key} onClick={() => actualizarAvance(key, det.itemIds, embolsados, embolsados + 1)} className="rounded-lg bg-green-700 px-3 py-2 text-xs font-bold text-white hover:bg-green-800 disabled:opacity-50">{actualizandoEmbolsado === key ? 'Guardando…' : '+ Bolsa lista'}</button>}
+                                {!completo && det.clientes > 1 && <button type="button" disabled={actualizandoEmbolsado === key} onClick={() => actualizarAvance(key, det.itemIds, embolsados, det.clientes)} className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs font-bold text-green-800 hover:bg-green-100 disabled:opacity-50">Marcar grupo listo</button>}
+                              </div>
+                            </div>
                           </li>
                         )
                       })}
