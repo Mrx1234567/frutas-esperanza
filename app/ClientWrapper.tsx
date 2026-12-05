@@ -3,10 +3,13 @@
 import { useEffect, useState } from "react";
 import { createBrowserClient } from '@supabase/ssr';
 import Link from "next/link";
+import { usePathname, useRouter } from 'next/navigation';
 import BotonSalir from "./BotonSalir";
 
 export default function ClientWrapper({ children }: { children: React.ReactNode }) {
   const [haySesion, setHaySesion] = useState(false);
+  const router = useRouter();
+  const pathname = usePathname();
 
   const supabase = createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -20,12 +23,33 @@ export default function ClientWrapper({ children }: { children: React.ReactNode 
 
     const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
       setHaySesion(!!session);
+      if (event === 'SIGNED_OUT') router.replace('/login');
     });
 
     return () => {
       authListener.subscription.unsubscribe();
     };
-  }, []);
+  }, [router, supabase.auth]);
+
+  // Evita mostrar desde el historial una pantalla protegida después de cerrar sesión.
+  useEffect(() => {
+    if (!haySesion || pathname === '/login') return;
+    window.history.pushState({ protegida: true }, '', pathname);
+    const alRegresar = () => {
+      void (async () => {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) {
+          setHaySesion(false);
+          router.replace('/login');
+          router.refresh();
+          return;
+        }
+        window.history.pushState({ protegida: true }, '', pathname);
+      })();
+    };
+    window.addEventListener('popstate', alRegresar);
+    return () => window.removeEventListener('popstate', alRegresar);
+  }, [haySesion, pathname, router, supabase.auth]);
 
   return (
     <>

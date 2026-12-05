@@ -14,6 +14,7 @@ export default function InventarioPage() {
   const [mostrarForm, setMostrarForm] = useState(false)
   const [nuevoProdNombre, setNuevoProdNombre] = useState('')
   const [tipoCaja, setTipoCaja] = useState('completa')
+  const [cantidadCajas, setCantidadCajas] = useState('1')
   const [costoCaja, setCostoCaja] = useState('')
   const [cantidadTrae, setCantidadTrae] = useState('')
   const [tipoVenta, setTipoVenta] = useState('promocion')
@@ -24,6 +25,8 @@ export default function InventarioPage() {
   const [editandoItem, setEditandoItem] = useState<any>(null)
   const [editCantidad, setEditCantidad] = useState('')
   const [editMermas, setEditMermas] = useState('')
+  const [editCajas, setEditCajas] = useState('')
+  const [editCostoCaja, setEditCostoCaja] = useState('')
 
   const supabase = createClient()
 
@@ -104,16 +107,32 @@ export default function InventarioPage() {
       prodData = newProd
     }
 
-    // 2. Guardar el item en el lote
-    const { error: errItem } = await supabase.from('lote_items').insert([{
+    // Si la fruta ya está en el lote, acumula cajas, unidades y costo en la fila existente.
+    const cajasNuevas = (tipoCaja === 'completa' ? 1 : 0.5) * Number(cantidadCajas)
+    const { data: itemExistente, error: buscarError } = await supabase.from('lote_items').select('*').eq('lote_id', loteActivo.id).eq('producto_id', prodData.id).maybeSingle()
+    if (buscarError) {
+      alert('Error al buscar fruta existente: ' + buscarError.message)
+      setGuardando(false)
+      return
+    }
+
+    const itemPayload = itemExistente ? {
+      cajas: Number(itemExistente.cajas || 0) + cajasNuevas,
+      unidades_reales: Number(itemExistente.unidades_reales || 0) + Number(cantidadTrae) * Number(cantidadCajas),
+      costo_caja: Number(itemExistente.costo_caja || 0) + Number(costoCaja) * Number(cantidadCajas),
+      tipo_caja: 'completa'
+    } : {
       lote_id: loteActivo.id,
       producto_id: prodData.id,
-      cajas: tipoCaja === 'completa' ? 1 : 0.5,
-      unidades_reales: Number(cantidadTrae),
-      costo_caja: Number(costoCaja),
+      cajas: cajasNuevas,
+      unidades_reales: Number(cantidadTrae) * Number(cantidadCajas),
+      costo_caja: Number(costoCaja) * Number(cantidadCajas),
       tipo_caja: tipoCaja,
       mermas: 0
-    }])
+    }
+    const { error: errItem } = itemExistente
+      ? await supabase.from('lote_items').update(itemPayload).eq('id', itemExistente.id)
+      : await supabase.from('lote_items').insert([itemPayload])
 
     if (errItem) alert('Error al guardar en lote: ' + errItem.message)
     else {
@@ -121,6 +140,7 @@ export default function InventarioPage() {
       setMostrarForm(false)
       setNuevoProdNombre('')
       setCostoCaja('')
+      setCantidadCajas('1')
       setCantidadTrae('')
       setPrecioVenta('')
       cargarDatos()
@@ -133,6 +153,8 @@ export default function InventarioPage() {
     setEditandoItem(item)
     setEditCantidad(item.unidades_reales ? item.unidades_reales.toString() : '')
     setEditMermas(item.mermas ? item.mermas.toString() : '0')
+    setEditCajas(item.cajas?.toString() || '1')
+    setEditCostoCaja(item.costo_caja?.toString() || '0')
   }
 
   async function guardarEdicion(e: React.FormEvent) {
@@ -141,8 +163,11 @@ export default function InventarioPage() {
     setGuardando(true)
 
     const { error } = await supabase.from('lote_items').update({
+      cajas: Number(editCajas),
       unidades_reales: Number(editCantidad),
-      mermas: Number(editMermas)
+      mermas: Number(editMermas),
+      costo_caja: Number(editCostoCaja),
+      tipo_caja: Number(editCajas) === 0.5 ? 'media' : 'completa'
     }).eq('id', editandoItem.id)
 
     if (error) alert('Error al actualizar: ' + error.message)
@@ -214,6 +239,10 @@ export default function InventarioPage() {
                       </select>
                     </div>
                     <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Cantidad de cajas</label>
+                      <input type="number" min="0.5" step="0.5" value={cantidadCajas} onChange={(e) => setCantidadCajas(e.target.value)} required className="border p-2 rounded w-full" placeholder="Ej. 2" />
+                    </div>
+                    <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Costo de la caja ($)</label>
                       <input type="number" step="0.01" value={costoCaja} onChange={(e) => setCostoCaja(e.target.value)} required className="border p-2 rounded w-full" placeholder="Ej. 44.00" />
                     </div>
@@ -282,7 +311,7 @@ export default function InventarioPage() {
                           <td className="p-2 font-medium text-gray-800">
                             {prod.nombre}
                             <span className="block text-xs text-gray-400 font-normal">
-                              ({item.tipo_caja === 'completa' ? 'Caja Completa' : 'Media Caja'})
+                            ({item.cajas} cajas · ${Number(item.costo_caja || 0).toFixed(2)} costo total)
                             </span>
                           </td>
                           <td className="p-2 text-center font-bold text-blue-600">
@@ -315,6 +344,14 @@ export default function InventarioPage() {
             <div className="bg-white p-6 rounded-xl shadow-lg w-full max-w-md">
               <h3 className="text-lg font-bold mb-4">Editar: {editandoItem.productos.nombre}</h3>
               <form onSubmit={guardarEdicion} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Cantidad de cajas (acepta medias cajas)</label>
+                  <input type="number" min="0.5" step="0.5" value={editCajas} onChange={(e) => setEditCajas(e.target.value)} required className="border p-2 rounded w-full" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Costo total de compra ($)</label>
+                  <input type="number" min="0" step="0.01" value={editCostoCaja} onChange={(e) => setEditCostoCaja(e.target.value)} required className="border p-2 rounded w-full" />
+                </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Cantidad de Entrada (Unidades/Libras)</label>
                   <input type="number" value={editCantidad} onChange={(e) => setEditCantidad(e.target.value)} required className="border p-2 rounded w-full" />

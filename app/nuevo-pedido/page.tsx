@@ -38,8 +38,26 @@ function NuevoPedidoForm() {
     const { data: clientesData } = await supabase.from('clientes').select('*, zonas_entrega(nombre)').order('nombre')
     if (clientesData) setClientes(clientesData)
 
-    // 2. Cargar productos
-    const { data: productosData } = await supabase.from('productos').select('*').order('id')
+    // 2. Limitar los productos a los incluidos en el lote correspondiente.
+    let loteProductosId: number | string | null = null
+    if (!esEdicion) {
+      const { data: loteActual } = await supabase.from('lotes').select('id').eq('estado', 'abierto').order('id', { ascending: false }).limit(1).maybeSingle()
+      loteProductosId = loteActual?.id ?? null
+      setLoteId(loteProductosId?.toString() || '')
+    } else {
+      const { data: pedidoActual } = await supabase.from('pedidos').select('lote_id').eq('id', pedidoId).maybeSingle()
+      loteProductosId = pedidoActual?.lote_id ?? null
+    }
+
+    let productosData: any[] = []
+    if (loteProductosId !== null) {
+      const { data: loteItems } = await supabase.from('lote_items').select('producto_id').eq('lote_id', loteProductosId)
+      const productoIds = [...new Set((loteItems || []).map(item => item.producto_id))]
+      if (productoIds.length > 0) {
+        const { data } = await supabase.from('productos').select('*').in('id', productoIds).order('id')
+        productosData = data || []
+      }
+    }
     if (productosData) {
       setProductos(productosData)
       const inicial: { [key: string]: number } = {}
@@ -54,10 +72,7 @@ function NuevoPedidoForm() {
     }
 
     // 3. Lógica de Lote y Edición
-    if (!esEdicion) {
-      const { data: lotesData } = await supabase.from('lotes').select('*').eq('estado', 'abierto').order('id', { ascending: false }).limit(1)
-      if (lotesData && lotesData.length > 0) setLoteId(lotesData[0].id.toString())
-    } else {
+    if (esEdicion) {
       const { data: pedidoData } = await supabase
         .from('pedidos')
         .select(`*, pedido_items(producto_id, cantidad_promos)`)
