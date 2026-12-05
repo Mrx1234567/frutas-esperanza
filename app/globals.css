@@ -1,6 +1,115 @@
 @import "tailwindcss";
 
+:root {
+  --ink: #1d3024;
+  --muted: #728076;
+  --green: #176b43;
+  --green-dark: #105436;
+  --lime: #e5f4e9;
+  --paper: #f5f8f3;
+  --line: #e4ebe3;
+  --shadow: 0 12px 36px rgba(28, 55, 35, .07);
+}
+
+* { box-sizing: border-box; }
+html { min-height: 100%; background: var(--paper); }
 body {
-  background-color: #f3f4f6; /* Un gris muy clarito para el fondo */
-  color: #111827; /* Texto oscuro para que se lea bien */
+  min-height: 100vh;
+  margin: 0;
+  color: var(--ink);
+  background:
+    radial-gradient(ellipse at 88% 0%, rgba(216, 240, 219, .48), transparent 32rem),
+    var(--paper);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection { background: #cdebd3; color: var(--green-dark); }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+a { text-underline-offset: 3px; }
+
+/* App shell and navigation */
+body > div > nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: rgba(20, 91, 57, .96) !important;
+  border-bottom: 1px solid rgba(255,255,255,.12);
+  box-shadow: 0 8px 24px rgba(16, 62, 39, .14);
+  backdrop-filter: blur(14px);
+}
+body > div > nav > div { max-width: 1200px; }
+body > div > nav a { border-radius: 10px; text-decoration: none; }
+body > div > nav a:hover { background: rgba(255,255,255,.12); }
+body > div > main { max-width: 1200px; padding-top: 30px; }
+
+/* Headings and common page rhythm */
+main h1 { color: var(--ink); letter-spacing: -.035em; }
+main h2, main h3 { letter-spacing: -.02em; }
+main .space-y-6 > :first-child h1 { line-height: 1.12; }
+
+/* Lift the existing cards into one consistent visual system. */
+main .bg-white {
+  border-color: var(--line) !important;
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}
+main .bg-gray-50 { background-color: #f7faf6 !important; }
+main .bg-gray-100 { background-color: #eef3ed !important; }
+main .border { border-color: var(--line) !important; }
+main .shadow-sm { box-shadow: var(--shadow) !important; }
+
+/* Forms */
+main input:not([type="checkbox"]), main select, main textarea {
+  min-height: 44px;
+  border-color: #dce6dc !important;
+  border-radius: 10px;
+  background-color: #fff;
+  color: var(--ink);
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+main textarea { min-height: auto; }
+main input:focus, main select:focus, main textarea:focus {
+  outline: none;
+  border-color: #45986a !important;
+  box-shadow: 0 0 0 3px rgba(69, 152, 106, .15);
+}
+main label { color: #44564a; }
+
+/* Buttons */
+main button, nav button {
+  border-radius: 10px;
+  transition: transform .15s ease, box-shadow .15s ease, filter .15s ease;
+}
+main button:hover:not(:disabled), nav button:hover:not(:disabled) {
+  filter: brightness(.97);
+  transform: translateY(-1px);
+}
+main button:focus-visible, nav button:focus-visible, a:focus-visible {
+  outline: 3px solid rgba(87, 166, 111, .48);
+  outline-offset: 2px;
+}
+main button:disabled { cursor: wait; }
+
+/* Data tables */
+main table { border-collapse: separate; border-spacing: 0; }
+main thead th { font-weight: 650; }
+main tbody tr { transition: background-color .15s ease; }
+main tbody tr:hover { background: #f7faf6; }
+main th:first-child { border-top-left-radius: 10px; }
+main th:last-child { border-top-right-radius: 10px; }
+
+@media (max-width: 640px) {
+  body > div > nav { position: relative; }
+  body > div > nav > div > div { padding: 14px 0; }
+  body > div > nav > div > div > div:last-child { gap: 6px; }
+  body > div > nav a, nav button { font-size: 13px !important; }
+  body > div > main { padding: 18px 14px 72px; }
+  main .p-4, main .sm\:p-6 { padding: 16px; }
+  main h1 { font-size: 1.65rem; }
+  main button { min-height: 42px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }

@@ -70,16 +70,16 @@ export default function ClientWrapper({ children }: { children: React.ReactNode 
               
               {/* Enlaces - Ahora son visibles en todos los dispositivos */}
               <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 sm:gap-4 w-full sm:w-auto">
-                <Link href="/" className="hover:bg-green-600 px-2 py-1 sm:px-3 sm:py-2 rounded-md font-medium text-sm sm:text-base transition">
+                <Link href="/" aria-current={pathname === '/' ? 'page' : undefined} className={`px-2 py-1 sm:px-3 sm:py-2 rounded-md font-medium text-sm sm:text-base transition ${pathname === '/' ? 'bg-white/15 text-white' : 'text-green-50'}`}>
                   Pedidos
                 </Link>
-                <Link href="/inventario" className="hover:bg-green-600 px-2 py-1 sm:px-3 sm:py-2 rounded-md font-medium text-sm sm:text-base transition">
+                <Link href="/inventario" aria-current={pathname === '/inventario' ? 'page' : undefined} className={`px-2 py-1 sm:px-3 sm:py-2 rounded-md font-medium text-sm sm:text-base transition ${pathname === '/inventario' ? 'bg-white/15 text-white' : 'text-green-50'}`}>
                   Inventario
                 </Link>
-                <Link href="/clientes" className="hover:bg-green-600 px-2 py-1 sm:px-3 sm:py-2 rounded-md font-medium text-sm sm:text-base transition">
+                <Link href="/clientes" aria-current={pathname === '/clientes' ? 'page' : undefined} className={`px-2 py-1 sm:px-3 sm:py-2 rounded-md font-medium text-sm sm:text-base transition ${pathname === '/clientes' ? 'bg-white/15 text-white' : 'text-green-50'}`}>
                   Clientes
                 </Link>
-                <Link href="/nuevo-pedido" className="bg-white text-green-700 hover:bg-gray-100 px-3 py-1 sm:px-4 sm:py-2 rounded-md font-bold text-sm sm:text-base transition">
+                <Link href="/nuevo-pedido" aria-current={pathname === '/nuevo-pedido' ? 'page' : undefined} className="bg-white text-green-700 hover:bg-gray-100 px-3 py-1 sm:px-4 sm:py-2 rounded-md font-bold text-sm sm:text-base transition shadow-sm">
                   + Pedido
                 </Link>
                 <BotonSalir />
