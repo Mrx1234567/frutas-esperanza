@@ -28,6 +28,13 @@ export default function InventarioPage() {
   const [editCajas, setEditCajas] = useState('')
   const [editCostoCaja, setEditCostoCaja] = useState('')
   const [soloPrecio, setSoloPrecio] = useState(false)
+  const [frutaPendiente, setFrutaPendiente] = useState<any>(null)
+  const [pedidosAsociados, setPedidosAsociados] = useState<any[]>([])
+  const [productoVenta, setProductoVenta] = useState<any>(null)
+  const [modoVenta, setModoVenta] = useState('promocion')
+  const [precioPromo, setPrecioPromo] = useState('')
+  const [precioSuelto, setPrecioSuelto] = useState('')
+  const [unidadesVenta, setUnidadesVenta] = useState('1')
 
   const supabase = createClient()
 
@@ -165,6 +172,45 @@ export default function InventarioPage() {
     setSoloPrecio(true)
   }
 
+  function abrirPrecioVenta(item: any) {
+    const producto = item.productos
+    setProductoVenta(producto)
+    setModoVenta(producto.tipo_venta || 'promocion')
+    setPrecioPromo(String(producto.precio_promo ?? ''))
+    setPrecioSuelto(String(producto.precio_unitario ?? ''))
+    setUnidadesVenta(String(producto.unidades_por_promo || 1))
+  }
+
+  async function guardarPrecioVenta(e: React.FormEvent) {
+    e.preventDefault()
+    if (!productoVenta) return
+    const unidades = Number(unidadesVenta)
+    const precio = Number(modoVenta === 'unidad' ? precioSuelto : precioPromo)
+    const suelto = precioSuelto.trim() === '' ? null : Number(precioSuelto)
+    if (!Number.isFinite(precio) || precio <= 0 || !Number.isInteger(unidades) || unidades < 1 ||
+      (suelto !== null && (!Number.isFinite(suelto) || suelto <= 0))) {
+      alert('Los precios deben ser mayores que cero y las unidades un entero mayor o igual a 1.')
+      return
+    }
+    setGuardando(true)
+    try {
+      const { error } = await supabase.from('productos').update({
+        tipo_venta: modoVenta,
+        precio_promo: precio,
+        unidades_por_promo: modoVenta === 'unidad' ? 1 : unidades,
+        precio_unitario: suelto
+      }).eq('id', productoVenta.id)
+      if (error) {
+        alert('No se pudo guardar el precio de venta: ' + error.message)
+        return
+      }
+      setProductoVenta(null)
+      await cargarDatos()
+    } finally {
+      setGuardando(false)
+    }
+  }
+
   async function guardarPrecio(e: React.FormEvent) {
     e.preventDefault()
     if (!editandoItem) return
@@ -187,30 +233,60 @@ export default function InventarioPage() {
     }
   }
 
+  async function consultarPedidosAsociados(item: any) {
+    const { data, error } = await supabase.from('pedidos')
+      .select('id, clientes(nombre), pedido_items!inner(id, cantidad_promos, producto_id)')
+      .eq('lote_id', item.lote_id)
+      .neq('estado', 'cancelado')
+      .eq('pedido_items.producto_id', item.producto_id)
+    if (error) throw new Error(error.message)
+    return data || []
+  }
+
+  async function finalizarEliminacion(item: any) {
+    if (!confirm(`¿Eliminar ${item.productos.nombre} del lote? Se quitará su entrada de inventario.`)) return
+    const asociados = await consultarPedidosAsociados(item)
+    if (asociados.length) {
+      setFrutaPendiente(item)
+      setPedidosAsociados(asociados)
+      return
+    }
+    const { error } = await supabase.from('lote_items').delete().eq('id', item.id)
+    if (error) throw new Error(error.message)
+    setFrutaPendiente(null)
+    setPedidosAsociados([])
+    await cargarDatos()
+  }
+
   async function eliminarItem(item: any) {
-    if (!confirm(`¿Eliminar ${item.productos.nombre} de este lote? Se quitará su entrada de inventario.`)) return
     setGuardando(true)
     try {
-      const { count, error: consultaError } = await supabase
-        .from('pedidos')
-        .select('id, pedido_items!inner(id)', { count: 'exact', head: true })
-        .eq('lote_id', item.lote_id)
-        .eq('pedido_items.producto_id', item.producto_id)
+      const asociados = await consultarPedidosAsociados(item)
+      if (asociados.length) {
+        setFrutaPendiente(item)
+        setPedidosAsociados(asociados)
+      } else {
+        await finalizarEliminacion(item)
+      }
+    } catch (error) {
+      alert('No se pudo eliminar la fruta: ' + (error instanceof Error ? error.message : 'Error desconocido'))
+    } finally {
+      setGuardando(false)
+    }
+  }
 
-      if (consultaError || count === null) {
-        alert('No se pudieron verificar los pedidos asociados. No se eliminó la fruta.' + (consultaError ? ' ' + consultaError.message : ''))
-        return
-      }
-      if (count > 0) {
-        alert(`No se puede eliminar porque hay ${count} pedidos con este producto. Primero elimina o edita esos pedidos.`)
-        return
-      }
-      const { error } = await supabase.from('lote_items').delete().eq('id', item.id)
-      if (error) {
-        alert('Error al eliminar la fruta: ' + error.message)
-        return
-      }
+  async function quitarProductoPedido(itemPedidoId: number) {
+    if (!frutaPendiente || !confirm('¿Quitar este producto del pedido? El total del pedido cambiará.')) return
+    setGuardando(true)
+    try {
+      const { error } = await supabase.from('pedido_items').delete().eq('id', itemPedidoId)
+      if (error) throw new Error(error.message)
+      const asociados = await consultarPedidosAsociados(frutaPendiente)
+      setPedidosAsociados(asociados)
       await cargarDatos()
+      if (!asociados.length) await finalizarEliminacion(frutaPendiente)
+    } catch (error) {
+      alert('No se pudo completar la operación: ' + (error instanceof Error ? error.message : 'Error desconocido'))
     } finally {
       setGuardando(false)
     }
@@ -388,6 +464,7 @@ export default function InventarioPage() {
                             <div className="flex flex-wrap justify-center gap-3">
                               <button disabled={guardando} onClick={() => abrirEdicion(item)} className="text-blue-600 hover:underline text-sm font-medium">Editar</button>
                               <button disabled={guardando} onClick={() => abrirPrecio(item)} className="text-green-700 hover:underline text-sm font-medium">Editar precio</button>
+                              <button disabled={guardando} onClick={() => abrirPrecioVenta(item)} className="text-green-700 hover:underline text-sm font-medium">Editar precio de venta</button>
                               <button disabled={guardando} onClick={() => eliminarItem(item)} className="text-red-600 hover:underline text-sm font-medium">Eliminar</button>
                             </div>
                           </td>
@@ -397,6 +474,60 @@ export default function InventarioPage() {
                   </tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        )}
+
+        {productoVenta && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+            <div role="dialog" aria-modal="true" aria-label="Editar precio de venta" className="bg-white rounded-xl p-6 w-full max-w-md space-y-4">
+              <h3 className="text-lg font-bold">Precio de venta · {productoVenta.nombre}</h3>
+              <p className="text-sm text-gray-600">Los cambios se aplican a pedidos futuros. Los pedidos existentes conservan sus importes.</p>
+              <form onSubmit={guardarPrecioVenta} noValidate className="space-y-4">
+                <label className="block text-sm font-medium">¿Cómo se vende?
+                  <select value={modoVenta} onChange={e => setModoVenta(e.target.value)} className="border p-2 rounded w-full mt-1">
+                    <option value="promocion">Por promoción</option>
+                    <option value="unidad">Unidad suelta</option>
+                    {['libras', 'cajitas'].includes(productoVenta.tipo_venta) && <option value={productoVenta.tipo_venta}>{productoVenta.tipo_venta === 'libras' ? 'Por libras' : 'Por cajitas'}</option>}
+                  </select>
+                </label>
+                {modoVenta !== 'unidad' && <>
+                  <label className="block text-sm font-medium">Unidades por promoción
+                    <input type="number" min="1" step="1" value={unidadesVenta} onChange={e => setUnidadesVenta(e.target.value)} className="border p-2 rounded w-full mt-1" />
+                  </label>
+                  <label className="block text-sm font-medium">Precio de venta ($)
+                    <input type="number" min="0.01" step="0.01" value={precioPromo} onChange={e => setPrecioPromo(e.target.value)} className="border p-2 rounded w-full mt-1" />
+                  </label>
+                </>}
+                <label className="block text-sm font-medium">Precio unitario ($){modoVenta !== 'unidad' && ' opcional'}
+                  <input type="number" min="0.01" step="0.01" value={precioSuelto} onChange={e => setPrecioSuelto(e.target.value)} className="border p-2 rounded w-full mt-1" />
+                </label>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setProductoVenta(null)} className="flex-1 bg-gray-100 p-2 rounded">Cancelar</button>
+                  <button type="submit" disabled={guardando} className="flex-1 bg-green-700 text-white p-2 rounded font-bold">Guardar</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {frutaPendiente && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+            <div role="dialog" aria-modal="true" aria-label="Pedidos asociados" className="bg-white rounded-xl p-6 w-full max-w-lg max-h-[85vh] overflow-y-auto space-y-4">
+              <h3 className="text-lg font-bold">Pedidos con {frutaPendiente.productos.nombre}</h3>
+              <p className="text-sm text-gray-600">Quitar un producto modifica el total del pedido. Revisa cada pedido antes de continuar.</p>
+              {pedidosAsociados.map(pedido => (
+                <div key={pedido.id} className="border rounded-lg p-3 space-y-2">
+                  <p className="font-semibold">{pedido.clientes?.nombre || 'Cliente'} · Pedido #{pedido.id}</p>
+                  {pedido.pedido_items.map((linea: any) => (
+                    <div key={linea.id} className="flex flex-wrap items-center justify-between gap-2">
+                      <span>{linea.cantidad_promos} promos</span>
+                      <button type="button" disabled={guardando} onClick={() => quitarProductoPedido(linea.id)} className="text-red-700 font-semibold">Quitar este producto</button>
+                    </div>
+                  ))}
+                </div>
+              ))}
+              <button type="button" disabled={guardando} onClick={() => { setFrutaPendiente(null); setPedidosAsociados([]) }} className="bg-gray-100 px-4 py-2 rounded-lg">Cerrar</button>
             </div>
           </div>
         )}
