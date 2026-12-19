@@ -107,6 +107,7 @@ export default function InventarioPage() {
       prodData = newProd
     }
 
+    // costo_caja = costo TOTAL de las cajas compradas de este producto en este lote
     // Si la fruta ya está en el lote, acumula cajas, unidades y costo en la fila existente.
     const cajasNuevas = (tipoCaja === 'completa' ? 1 : 0.5) * Number(cantidadCajas)
     const { data: itemExistente, error: buscarError } = await supabase.from('lote_items').select('*').eq('lote_id', loteActivo.id).eq('producto_id', prodData.id).maybeSingle()

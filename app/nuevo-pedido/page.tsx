@@ -23,7 +23,7 @@ function NuevoPedidoForm() {
   
   // Estados para cantidades
   const [cantidades, setCantidades] = useState<{ [key: string]: number }>({})
-  const [cantidadesSueltas, setCantidadesSueltas] = useState<{ [key: string]: number }>({}) // Para naranjas sueltas
+  const [cantidadesSueltas, setCantidadesSueltas] = useState<{ [key: string]: number }>({})
   const [cantidadesOriginales, setCantidadesOriginales] = useState<{ [key: string]: number }>({})
   
   const [cargando, setCargando] = useState(false)
@@ -89,11 +89,12 @@ function NuevoPedidoForm() {
         const cantSueltasTemp: { [key: string]: number } = {}
 
         pedidoData.pedido_items.forEach((item: any) => {
-          // Si la cantidad tiene decimales, significa que son naranjas sueltas
+          // La fracción representa unidades sueltas de la promoción.
           if (item.cantidad_promos % 1 !== 0) {
             const promosEnteras = Math.floor(item.cantidad_promos)
             const fraccion = item.cantidad_promos - promosEnteras
-            const sueltas = Math.round(fraccion * 3) // Asumiendo promo de 3 naranjas
+            const producto = productosData.find(p => p.id === item.producto_id)
+            const sueltas = Math.round(fraccion * (producto?.unidades_por_promo || 1))
             
             cantTemp[item.producto_id] = promosEnteras
             cantSueltasTemp[item.producto_id] = sueltas
@@ -118,9 +119,8 @@ function NuevoPedidoForm() {
       const cantSuelta = cantidadesSueltas[prod.id] || 0
       
       nuevoTotal += cantPromo * prod.precio_promo
-      // Si es naranja, sumamos las sueltas a 0.55
-      if (prod.nombre.includes('Naranja') && cantSuelta > 0) {
-        nuevoTotal += cantSuelta * 0.55
+      if (prod.precio_unitario != null && cantSuelta > 0) {
+        nuevoTotal += cantSuelta * Number(prod.precio_unitario)
       }
     })
     setTotal(nuevoTotal)
@@ -156,16 +156,15 @@ function NuevoPedidoForm() {
       if (cantPromo > 0 || cantSuelta > 0) {
         let cantidadTotal = cantPromo
         
-        // Si es naranja y hay sueltas, las sumamos como fracción a la cantidad de promos
-        if (p.nombre.includes('Naranja') && cantSuelta > 0) {
-          cantidadTotal += (cantSuelta / 3)
+        if (p.precio_unitario != null && cantSuelta > 0) {
+          cantidadTotal += cantSuelta / (p.unidades_por_promo || 1)
         }
 
         itemsAInsertar.push({
           producto_id: p.id,
           cantidad_promos: cantidadTotal,
           precio_unitario: p.precio_promo,
-          subtotal: (cantPromo * p.precio_promo) + (cantSuelta > 0 ? cantSuelta * 0.55 : 0)
+          subtotal: (cantPromo * p.precio_promo) + (p.precio_unitario != null ? cantSuelta * Number(p.precio_unitario) : 0)
         })
       }
     })
@@ -178,6 +177,22 @@ function NuevoPedidoForm() {
 
     if (esEdicion) {
       // --- MODO EDICIÓN ---
+      const { data: lineasAnteriores, error: lecturaError } = await supabase
+        .from('pedido_items')
+        .select('id, producto_id, cantidad_promos, precio_unitario, subtotal, embolsado')
+        .eq('pedido_id', pedidoId)
+
+      if (lecturaError) {
+        alert('No se pudieron leer las líneas anteriores: ' + lecturaError.message)
+        setCargando(false)
+        return
+      }
+
+      const embolsadoAnterior = new Map((lineasAnteriores || []).map(item => [
+        item.producto_id,
+        { cantidad: Math.round(Number(item.cantidad_promos) * 100), embolsado: item.embolsado === true }
+      ]))
+
       const { error: pedidoError } = await supabase
         .from('pedidos')
         .update({ franja_entrega: franjaEntrega, notas: notas })
@@ -189,15 +204,55 @@ function NuevoPedidoForm() {
         return
       }
 
-      await supabase.from('pedido_items').delete().eq('pedido_id', pedidoId)
-      const { error: itemsError } = await supabase.from('pedido_items').insert(
-        itemsAInsertar.map(item => ({ ...item, pedido_id: pedidoId }))
-      )
-      
-      if (itemsError) alert('Error al guardar items: ' + itemsError.message)
-      else {
+      const lineasNuevas = itemsAInsertar.map(item => {
+          const anterior = embolsadoAnterior.get(item.producto_id)
+          return {
+            ...item,
+            pedido_id: pedidoId,
+            embolsado: !!anterior && anterior.cantidad === Math.round(Number(item.cantidad_promos) * 100) && anterior.embolsado
+          }
+      })
+
+      // Actualizar las líneas existentes evita conflictos con un posible UNIQUE por pedido y producto.
+      const actualizadas: NonNullable<typeof lineasAnteriores> = []
+      const insertadas: number[] = []
+      const restaurarLineas = async () => {
+        const errores: string[] = []
+        if (insertadas.length) {
+          const { error } = await supabase.from('pedido_items').delete().in('id', insertadas)
+          if (error) errores.push(error.message)
+        }
+        for (const anterior of actualizadas) {
+          const { id, ...datos } = anterior
+          const { error } = await supabase.from('pedido_items').update(datos).eq('id', id)
+          if (error) errores.push(error.message)
+        }
+        return errores
+      }
+      try {
+        for (const linea of lineasNuevas) {
+          const anterior = lineasAnteriores?.find(item => item.producto_id === linea.producto_id)
+          if (anterior) {
+            const { error } = await supabase.from('pedido_items').update(linea).eq('id', anterior.id)
+            if (error) throw new Error(error.message)
+            actualizadas.push(anterior)
+          } else {
+            const { data, error } = await supabase.from('pedido_items').insert(linea).select('id').single()
+            if (error || !data) throw new Error(error?.message || 'No se recibió el identificador de la línea')
+            insertadas.push(data.id)
+          }
+        }
+        const productosNuevos = new Set(lineasNuevas.map(item => item.producto_id))
+        const eliminadas = (lineasAnteriores || []).filter(item => !productosNuevos.has(item.producto_id)).map(item => item.id)
+        if (eliminadas.length) {
+          const { error } = await supabase.from('pedido_items').delete().in('id', eliminadas)
+          if (error) throw new Error(error.message)
+        }
         alert('¡Pedido actualizado con éxito!')
         router.push(`/pedido/${pedidoId}`)
+      } catch (error) {
+        const erroresRestauracion = await restaurarLineas()
+        alert(`No se pudo guardar el pedido. ${error instanceof Error ? error.message : ''} ${erroresRestauracion.length ? 'No se pudieron restaurar todas las líneas. Revisa el pedido: ' + erroresRestauracion.join(', ') : 'Se restauraron las líneas anteriores.'}`)
       }
 
     } else {
@@ -281,7 +336,7 @@ function NuevoPedidoForm() {
               {productos.map(prod => {
                 const cantActual = cantidades[prod.id] || 0
                 const cantSueltaActual = cantidadesSueltas[prod.id] || 0
-                const esNaranja = prod.nombre.includes('Naranja')
+                const vendeSuelto = prod.precio_unitario != null
 
                 return (
                   <div key={prod.id} className="p-3 bg-gray-50 rounded-lg">
@@ -299,10 +354,9 @@ function NuevoPedidoForm() {
                       </div>
                     </div>
 
-                    {/* Si es Naranja, mostrar la opción de unidades sueltas */}
-                    {esNaranja && (
+                    {vendeSuelto && (
                       <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-200">
-                        <p className="text-sm font-medium text-gray-600">Unidades sueltas ($0.55 c/u)</p>
+                        <p className="text-sm font-medium text-gray-600">Unidades sueltas (${Number(prod.precio_unitario).toFixed(2)} c/u)</p>
                         <div className="flex items-center gap-3">
                           <button type="button" onClick={() => cambiarCantidad(prod.id, -1, true)} className="w-8 h-8 bg-white border rounded-lg text-lg font-bold text-gray-600 hover:bg-gray-100">-</button>
                           <span className="w-6 text-center font-bold text-md">{cantSueltaActual}</span>

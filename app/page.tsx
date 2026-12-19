@@ -121,7 +121,7 @@ export default function HomePage() {
       setInventarioDisponible(resumenInv)
 
       // D. Calcular Resumen para Embolsar Agrupado
-      const agrupado: { [key: string]: { [cantidad: number]: { clientes: number; embolsados: number; itemIds: number[] } } } = {}
+      const agrupado: { [key: string]: { [cantidad: number]: { clientes: number; embolsados: number; pendientes: number[]; listos: number[] } } } = {}
       
       pedidosData.forEach(pedido => {
         pedido.pedido_items.forEach((item: any) => {
@@ -130,11 +130,11 @@ export default function HomePage() {
             if (!agrupado[prod.nombre]) agrupado[prod.nombre] = {}
             // Redondeamos por si hay decimales (naranjas sueltas)
             const cant = Math.round(item.cantidad_promos * 100) / 100
-            if (!agrupado[prod.nombre][cant]) agrupado[prod.nombre][cant] = { clientes: 0, embolsados: 0, itemIds: [] }
+            if (!agrupado[prod.nombre][cant]) agrupado[prod.nombre][cant] = { clientes: 0, embolsados: 0, pendientes: [], listos: [] }
             const grupo = agrupado[prod.nombre][cant]
             grupo.clientes += 1
             if (item.embolsado) grupo.embolsados += 1
-            grupo.itemIds.push(item.id)
+            ;(item.embolsado ? grupo.listos : grupo.pendientes).push(item.id)
           }
         })
       })
@@ -144,7 +144,8 @@ export default function HomePage() {
           cantidad: Number(cant),
           clientes: grupo.clientes,
           embolsados: grupo.embolsados,
-          itemIds: grupo.itemIds
+          pendientes: grupo.pendientes,
+          listos: grupo.listos
         })).sort((a, b) => b.cantidad - a.cantidad) // Ordenar de mayor a menor
 
         const prodInfo = prods.find(p => p.nombre === nombreProd)
@@ -173,25 +174,16 @@ export default function HomePage() {
     setCargando(false)
   }
 
-  async function actualizarAvance(key: string, itemIds: number[], embolsados: number, nuevoAvance: number) {
-    const objetivo = Math.max(0, Math.min(itemIds.length, nuevoAvance))
-    if (objetivo === embolsados) return
-    const idsActualizar = objetivo > embolsados
-      ? itemIds.slice(embolsados, objetivo)
-      : [itemIds[embolsados - 1]]
-    if (idsActualizar.length === 0 || idsActualizar.some(id => !id)) return
+  async function actualizarAvance(key: string, detalle: { pendientes: number[]; listos: number[] }, accion: 'uno' | 'todos' | 'deshacer') {
+    const idsActualizar = accion === 'deshacer' ? detalle.listos.slice(-1)
+      : accion === 'todos' ? detalle.pendientes : detalle.pendientes.slice(0, 1)
+    if (idsActualizar.length === 0) return
     setActualizandoEmbolsado(key)
-    const { error } = await supabase.from('pedido_items').update({ embolsado: objetivo > embolsados }).in('id', idsActualizar)
+    const { error } = await supabase.from('pedido_items').update({ embolsado: accion !== 'deshacer' }).in('id', idsActualizar)
     if (error) {
       alert('No se pudo guardar el estado de embolsado: ' + error.message)
     } else {
-      setAvanceEmbolsado(prev => ({ ...prev, [key]: objetivo }))
-      setResumenEmbolsar(prev => prev.map(producto => ({
-        ...producto,
-        detalles: producto.detalles.map((detalle: any) =>
-          `${producto.productoId}:${detalle.cantidad}` === key ? { ...detalle, embolsados: objetivo } : detalle
-        )
-      })))
+      await cargarDatos()
     }
     setActualizandoEmbolsado(null)
   }
@@ -456,9 +448,9 @@ export default function HomePage() {
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-xs text-gray-500">Preparar {det.cantidad} {unidad} por cliente</span>
                               <div className="flex gap-2">
-                                {embolsados > 0 && <button type="button" disabled={actualizandoEmbolsado === key} onClick={() => actualizarAvance(key, det.itemIds, embolsados, embolsados - 1)} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50">Deshacer 1</button>}
-                                {!completo && <button type="button" disabled={actualizandoEmbolsado === key} onClick={() => actualizarAvance(key, det.itemIds, embolsados, embolsados + 1)} className="rounded-lg bg-green-700 px-3 py-2 text-xs font-bold text-white hover:bg-green-800 disabled:opacity-50">{actualizandoEmbolsado === key ? 'Guardando…' : '+ Bolsa lista'}</button>}
-                                {!completo && det.clientes > 1 && <button type="button" disabled={actualizandoEmbolsado === key} onClick={() => actualizarAvance(key, det.itemIds, embolsados, det.clientes)} className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs font-bold text-green-800 hover:bg-green-100 disabled:opacity-50">Marcar grupo listo</button>}
+                                {embolsados > 0 && <button type="button" disabled={actualizandoEmbolsado !== null} onClick={() => actualizarAvance(key, det, 'deshacer')} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50">Deshacer 1</button>}
+                                {!completo && <button type="button" disabled={actualizandoEmbolsado !== null} onClick={() => actualizarAvance(key, det, 'uno')} className="rounded-lg bg-green-700 px-3 py-2 text-xs font-bold text-white hover:bg-green-800 disabled:opacity-50">{actualizandoEmbolsado === key ? 'Guardando…' : '+ Bolsa lista'}</button>}
+                                {!completo && det.clientes > 1 && <button type="button" disabled={actualizandoEmbolsado !== null} onClick={() => actualizarAvance(key, det, 'todos')} className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs font-bold text-green-800 hover:bg-green-100 disabled:opacity-50">Marcar grupo listo</button>}
                               </div>
                             </div>
                           </li>

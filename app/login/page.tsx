@@ -36,11 +36,11 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-100 p-4">
-      <div className="bg-white p-8 rounded-xl shadow-lg w-full max-w-md">
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-green-700">🍎 Frutas Esperanza</h1>
-          <p className="text-gray-500 mt-2">Ingresa tus credenciales para acceder</p>
+    <div className="min-h-screen flex items-center justify-center bg-gray-100 p-4 sm:p-6">
+      <div className="bg-white p-4 sm:p-6 rounded-xl shadow-lg w-full max-w-sm">
+        <div className="text-center mb-6 sm:mb-8">
+          <h1 className="text-2xl sm:text-3xl font-bold text-green-700">🍎 Frutas Esperanza</h1>
+          <p className="text-base sm:text-lg text-gray-500 mt-2">Ingresa tus credenciales para acceder</p>
         </div>
 
         {errorMsg && (
@@ -56,7 +56,7 @@ export default function LoginPage() {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full border p-3 rounded-lg focus:ring-2 focus:ring-green-500 outline-none"
+              className="w-full min-h-12 border p-3 rounded-lg focus:ring-2 focus:ring-green-500 outline-none"
               placeholder="tu@correo.com"
               required
             />
@@ -67,7 +67,7 @@ export default function LoginPage() {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full border p-3 rounded-lg focus:ring-2 focus:ring-green-500 outline-none"
+              className="w-full min-h-12 border p-3 rounded-lg focus:ring-2 focus:ring-green-500 outline-none"
               placeholder="••••••••"
               required
             />
@@ -75,7 +75,7 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={cargando}
-            className="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 rounded-lg transition disabled:opacity-50 mt-4"
+            className="w-full min-h-12 bg-green-600 hover:bg-green-700 text-white font-bold py-3 rounded-lg transition disabled:opacity-50 mt-4"
           >
             {cargando ? 'Entrando...' : 'Iniciar Sesión'}
           </button>
