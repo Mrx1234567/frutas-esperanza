@@ -27,6 +27,7 @@ export default function InventarioPage() {
   const [editMermas, setEditMermas] = useState('')
   const [editCajas, setEditCajas] = useState('')
   const [editCostoCaja, setEditCostoCaja] = useState('')
+  const [soloPrecio, setSoloPrecio] = useState(false)
 
   const supabase = createClient()
 
@@ -151,11 +152,68 @@ export default function InventarioPage() {
 
   // --- FUNCIÓN PARA EDITAR ---
   function abrirEdicion(item: any) {
+    setSoloPrecio(false)
     setEditandoItem(item)
     setEditCantidad(item.unidades_reales ? item.unidades_reales.toString() : '')
     setEditMermas(item.mermas ? item.mermas.toString() : '0')
     setEditCajas(item.cajas?.toString() || '1')
     setEditCostoCaja(item.costo_caja?.toString() || '0')
+  }
+
+  function abrirPrecio(item: any) {
+    abrirEdicion(item)
+    setSoloPrecio(true)
+  }
+
+  async function guardarPrecio(e: React.FormEvent) {
+    e.preventDefault()
+    if (!editandoItem) return
+    const nuevoValor = Number(editCostoCaja)
+    if (!Number.isFinite(nuevoValor) || nuevoValor <= 0) {
+      alert('Ingresa un costo total mayor que cero.')
+      return
+    }
+    setGuardando(true)
+    try {
+      const { error } = await supabase.from('lote_items').update({ costo_caja: nuevoValor }).eq('id', editandoItem.id)
+      if (error) {
+        alert('Error al actualizar el precio: ' + error.message)
+        return
+      }
+      setEditandoItem(null)
+      await cargarDatos()
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  async function eliminarItem(item: any) {
+    if (!confirm(`¿Eliminar ${item.productos.nombre} de este lote? Se quitará su entrada de inventario.`)) return
+    setGuardando(true)
+    try {
+      const { count, error: consultaError } = await supabase
+        .from('pedidos')
+        .select('id, pedido_items!inner(id)', { count: 'exact', head: true })
+        .eq('lote_id', item.lote_id)
+        .eq('pedido_items.producto_id', item.producto_id)
+
+      if (consultaError || count === null) {
+        alert('No se pudieron verificar los pedidos asociados. No se eliminó la fruta.' + (consultaError ? ' ' + consultaError.message : ''))
+        return
+      }
+      if (count > 0) {
+        alert(`No se puede eliminar porque hay ${count} pedidos con este producto. Primero elimina o edita esos pedidos.`)
+        return
+      }
+      const { error } = await supabase.from('lote_items').delete().eq('id', item.id)
+      if (error) {
+        alert('Error al eliminar la fruta: ' + error.message)
+        return
+      }
+      await cargarDatos()
+    } finally {
+      setGuardando(false)
+    }
   }
 
   async function guardarEdicion(e: React.FormEvent) {
@@ -327,7 +385,11 @@ export default function InventarioPage() {
                             {sobrante % 1 === 0 ? sobrante : sobrante.toFixed(2)}
                           </td>
                           <td className="p-2 text-center">
-                            <button onClick={() => abrirEdicion(item)} className="text-blue-600 hover:underline text-sm font-medium">Editar</button>
+                            <div className="flex flex-wrap justify-center gap-3">
+                              <button disabled={guardando} onClick={() => abrirEdicion(item)} className="text-blue-600 hover:underline text-sm font-medium">Editar</button>
+                              <button disabled={guardando} onClick={() => abrirPrecio(item)} className="text-green-700 hover:underline text-sm font-medium">Editar precio</button>
+                              <button disabled={guardando} onClick={() => eliminarItem(item)} className="text-red-600 hover:underline text-sm font-medium">Eliminar</button>
+                            </div>
                           </td>
                         </tr>
                       )
@@ -343,8 +405,18 @@ export default function InventarioPage() {
         {editandoItem && (
           <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
             <div className="bg-white p-6 rounded-xl shadow-lg w-full max-w-md">
-              <h3 className="text-lg font-bold mb-4">Editar: {editandoItem.productos.nombre}</h3>
-              <form onSubmit={guardarEdicion} className="space-y-4">
+              <h3 className="text-lg font-bold mb-4">{soloPrecio ? 'Editar precio' : 'Editar'}: {editandoItem.productos.nombre}</h3>
+              {soloPrecio ? (
+                <form onSubmit={guardarPrecio} noValidate className="space-y-4">
+                  <label className="block text-sm font-medium text-gray-700">Costo total de compra ($)
+                    <input type="number" min="0.01" step="0.01" value={editCostoCaja} onChange={e => setEditCostoCaja(e.target.value)} className="border p-2 rounded w-full mt-1" />
+                  </label>
+                  <div className="flex gap-2 pt-2">
+                    <button type="button" onClick={() => setEditandoItem(null)} className="flex-1 bg-gray-200 text-gray-700 p-2 rounded font-bold">Cancelar</button>
+                    <button type="submit" disabled={guardando} className="flex-1 bg-green-600 text-white p-2 rounded font-bold">Guardar precio</button>
+                  </div>
+                </form>
+              ) : <form onSubmit={guardarEdicion} className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Cantidad de cajas (acepta medias cajas)</label>
                   <input type="number" min="0.5" step="0.5" value={editCajas} onChange={(e) => setEditCajas(e.target.value)} required className="border p-2 rounded w-full" />
@@ -365,7 +437,7 @@ export default function InventarioPage() {
                   <button type="button" onClick={() => setEditandoItem(null)} className="flex-1 bg-gray-200 text-gray-700 p-2 rounded font-bold">Cancelar</button>
                   <button type="submit" disabled={guardando} className="flex-1 bg-green-600 text-white p-2 rounded font-bold">Guardar</button>
                 </div>
-              </form>
+              </form>}
             </div>
           </div>
         )}
