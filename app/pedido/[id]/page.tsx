@@ -1,4 +1,5 @@
 'use client'
+import { useAvisos } from '../../Toast'
 import { useEffect, useState, Suspense } from 'react'
 import { createClient } from '../../../lib/supabase/client' // <-- Ruta corregida
 import { useParams, useRouter } from 'next/navigation'
@@ -6,6 +7,7 @@ import Link from 'next/link'
 import ClientWrapper from '../../ClientWrapper' // <-- Añadido
 
 function DetallePedidoContenido() {
+  const { mostrarToast, confirmar } = useAvisos()
   const params = useParams()
   const router = useRouter()
   const [pedido, setPedido] = useState<any>(null)
@@ -42,13 +44,13 @@ function DetallePedidoContenido() {
       .eq('id', params.id)
 
     if (!error) {
-      alert(`Pedido marcado como: ${nuevoEstado}`)
+      mostrarToast(`Pedido marcado como: ${nuevoEstado}`, 'success')
       router.push('/') 
     }
   }
 
   function abrirWhatsApp() {
-    if (!pedido?.clientes?.telefono) return alert('Este cliente no tiene teléfono guardado.')
+    if (!pedido?.clientes?.telefono) return mostrarToast('Este cliente no tiene teléfono guardado.', 'warning')
     const numLimpio = pedido.clientes.telefono.replace(/\D/g, '')
     const numConPais = numLimpio.length === 8 ? `503${numLimpio}` : numLimpio
     const total = pedido.pedido_items.reduce((sum: number, item: any) => sum + Number(item.subtotal), 0)

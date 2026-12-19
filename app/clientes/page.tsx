@@ -1,9 +1,11 @@
 'use client'
+import { useAvisos } from '../Toast'
 import { useEffect, useState } from 'react'
 import { createClient } from '../../lib/supabase/client' // <-- Importación corregida
 import ClientWrapper from '../ClientWrapper'
 
 export default function ClientesPage() {
+  const { mostrarToast, confirmar } = useAvisos()
   const [clientes, setClientes] = useState<any[]>([])
   const [zonas, setZonas] = useState<any[]>([])
   const [busqueda, setBusqueda] = useState('')
@@ -31,7 +33,7 @@ export default function ClientesPage() {
     
     if (errClientes) {
       console.error("Error cargando clientes:", errClientes)
-      alert("Error al cargar clientes: " + JSON.stringify(errClientes))
+      mostrarToast("Error al cargar clientes: " + JSON.stringify(errClientes), 'error')
     } else if (clientesData) {
       setClientes(clientesData)
     }
@@ -44,7 +46,7 @@ export default function ClientesPage() {
     
     if (errZonas) {
       console.error("Error cargando zonas:", errZonas)
-      alert("Error al cargar zonas: " + JSON.stringify(errZonas))
+      mostrarToast("Error al cargar zonas: " + JSON.stringify(errZonas), 'error')
     } else {
       console.log("Zonas cargadas de Supabase:", zonasData)
       setZonas(zonasData || [])
@@ -65,11 +67,11 @@ export default function ClientesPage() {
 
     if (editandoId) {
       const { error } = await supabase.from('clientes').update(clienteData).eq('id', editandoId)
-      if (error) alert('Error al editar: ' + error.message)
+      if (error) mostrarToast('Error al editar: ' + error.message, 'error')
       else limpiarFormulario()
     } else {
       const { error } = await supabase.from('clientes').insert([clienteData])
-      if (error) alert('Error al guardar: ' + error.message)
+      if (error) mostrarToast('Error al guardar: ' + error.message, 'error')
       else limpiarFormulario()
     }
 
@@ -86,9 +88,9 @@ export default function ClientesPage() {
   }
 
   async function eliminarCliente(id: string, nombreCli: string) {
-    if (!confirm(`¿Seguro que quieres eliminar a ${nombreCli}?`)) return
+    if (!(await confirmar(`¿Seguro que quieres eliminar a ${nombreCli}?`))) return
     const { error } = await supabase.from('clientes').delete().eq('id', id)
-    if (error) alert('No se puede eliminar: ' + error.message)
+    if (error) mostrarToast('No se puede eliminar: ' + error.message, 'error')
     else cargarDatos()
   }
 

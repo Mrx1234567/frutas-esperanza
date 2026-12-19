@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { ConfirmModal } from './ConfirmModal'
 
 export type TipoToast = 'error' | 'success' | 'info' | 'warning'
 type Aviso = { mensaje: string; tipo: TipoToast }
@@ -30,5 +31,44 @@ export function Toast({ aviso, onCerrar }: { aviso: Aviso | null; onCerrar: () =
       <span>{aviso.mensaje}</span>
       <button type="button" onClick={onCerrar} aria-label="Cerrar aviso">×</button>
     </div>
+  )
+}
+
+type Confirmacion = { mensaje: string; titulo: string; destructivo: boolean; resolver: (valor: boolean) => void }
+type Avisos = {
+  mostrarToast: (mensaje: string, tipo?: TipoToast) => void
+  confirmar: (mensaje: string, destructivo?: boolean) => Promise<boolean>
+}
+const AvisosContext = createContext<Avisos | null>(null)
+
+export function useAvisos() {
+  const avisos = useContext(AvisosContext)
+  if (!avisos) throw new Error('Falta el proveedor de avisos')
+  return avisos
+}
+
+export function AvisosProvider({ children }: { children: ReactNode }) {
+  const { aviso, mostrarToast, cerrarToast } = useToast()
+  const [confirmacion, setConfirmacion] = useState<Confirmacion | null>(null)
+  const pendiente = useRef<Confirmacion | null>(null)
+  const confirmar = useCallback((mensaje: string, destructivo = true) => new Promise<boolean>(resolver => {
+    pendiente.current?.resolver(false)
+    const nueva = { mensaje, titulo: 'Confirmar acción', destructivo, resolver }
+    pendiente.current = nueva
+    setConfirmacion(nueva)
+  }), [])
+  const resolver = useCallback((valor: boolean) => {
+    pendiente.current?.resolver(valor)
+    pendiente.current = null
+    setConfirmacion(null)
+  }, [])
+  useEffect(() => () => { pendiente.current?.resolver(false) }, [])
+  return (
+    <AvisosContext.Provider value={{ mostrarToast, confirmar }}>
+      {children}
+      <Toast aviso={aviso} onCerrar={cerrarToast} />
+      <ConfirmModal abierto={!!confirmacion} titulo={confirmacion?.titulo || ''} mensaje={confirmacion?.mensaje || ''}
+        destructivo={confirmacion?.destructivo} onConfirmar={() => resolver(true)} onCancelar={() => resolver(false)} />
+    </AvisosContext.Provider>
   )
 }

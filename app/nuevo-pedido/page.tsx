@@ -1,4 +1,5 @@
 'use client'
+import { useAvisos } from '../Toast'
 
 import { useEffect, useState, useMemo, Suspense } from 'react'
 import { createClient } from '../../lib/supabase/client'
@@ -6,6 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import ClientWrapper from '../ClientWrapper'
 
 function NuevoPedidoForm() {
+  const { mostrarToast, confirmar } = useAvisos()
   const router = useRouter()
   const searchParams = useSearchParams()
   const pedidoId = searchParams.get('pedidoId')
@@ -27,11 +29,50 @@ function NuevoPedidoForm() {
   const [cantidadesOriginales, setCantidadesOriginales] = useState<{ [key: string]: number }>({})
   
   const [cargando, setCargando] = useState(false)
+  const [cargandoPedido, setCargandoPedido] = useState(true)
+  const [revisandoCliente, setRevisandoCliente] = useState(false)
   const [total, setTotal] = useState(0)
 
   useEffect(() => {
-    cargarDatos()
+    setCargandoPedido(true)
+    void cargarDatos().finally(() => setCargandoPedido(false))
   }, [pedidoId])
+
+  async function buscarPedidoCliente(idCliente: string) {
+    const { data, error } = await supabase.from('pedidos').select('id')
+      .eq('lote_id', loteId).eq('cliente_id', idCliente).neq('estado', 'cancelado')
+      .order('id', { ascending: false }).limit(2)
+    if (error) throw new Error(error.message)
+    return data || []
+  }
+
+  async function abrirPedidoExistente(idCliente: string) {
+    const existentes = await buscarPedidoCliente(idCliente)
+    if (!existentes.length) return false
+    if (existentes.length > 1) mostrarToast('Hay varios pedidos previos. Se abrirá el más reciente.', 'warning')
+    if (await confirmar('Este cliente ya tiene un pedido en este lote. ¿Quieres editarlo en lugar de crear uno nuevo?', false)) {
+      setCargandoPedido(true)
+      router.replace('/nuevo-pedido?pedidoId=' + existentes[0].id)
+      mostrarToast('Abriendo el pedido existente.', 'info')
+    } else {
+      setClienteId('')
+    }
+    return true
+  }
+
+  async function seleccionarCliente(idCliente: string) {
+    setClienteId(idCliente)
+    if (!idCliente || !loteId || esEdicion) return
+    setRevisandoCliente(true)
+    try {
+      await abrirPedidoExistente(idCliente)
+    } catch (error) {
+      setClienteId('')
+      mostrarToast('No se pudo comprobar el pedido existente: ' + (error instanceof Error ? error.message : ''), 'error')
+    } finally {
+      setRevisandoCliente(false)
+    }
+  }
 
   async function cargarDatos() {
     // 1. Cargar clientes
@@ -142,9 +183,22 @@ function NuevoPedidoForm() {
 
   async function guardarPedido(e: React.FormEvent) {
     e.preventDefault()
-    if (!clienteId || !loteId) return alert('Selecciona un cliente y asegúrate de tener un lote abierto.')
+    if (!clienteId || !loteId) return mostrarToast('Selecciona un cliente y asegúrate de tener un lote abierto.', 'warning')
     
     setCargando(true)
+
+    if (!esEdicion) {
+      try {
+        if (await abrirPedidoExistente(clienteId)) {
+          setCargando(false)
+          return
+        }
+      } catch (error) {
+        mostrarToast('No se pudo comprobar el pedido existente: ' + (error instanceof Error ? error.message : ''), 'error')
+        setCargando(false)
+        return
+      }
+    }
 
     // Preparamos los items para insertar
     const itemsAInsertar: any[] = []
@@ -170,7 +224,7 @@ function NuevoPedidoForm() {
     })
 
     if (itemsAInsertar.length === 0) {
-      alert('Selecciona al menos una fruta.')
+      mostrarToast('Selecciona al menos una fruta.', 'warning')
       setCargando(false)
       return
     }
@@ -183,7 +237,7 @@ function NuevoPedidoForm() {
         .eq('pedido_id', pedidoId)
 
       if (lecturaError) {
-        alert('No se pudieron leer las líneas anteriores: ' + lecturaError.message)
+        mostrarToast('No se pudieron leer las líneas anteriores: ' + lecturaError.message, 'error')
         setCargando(false)
         return
       }
@@ -199,7 +253,7 @@ function NuevoPedidoForm() {
         .eq('id', pedidoId)
 
       if (pedidoError) {
-        alert('Error al actualizar pedido: ' + pedidoError.message)
+        mostrarToast('Error al actualizar pedido: ' + pedidoError.message, 'error')
         setCargando(false)
         return
       }
@@ -248,11 +302,11 @@ function NuevoPedidoForm() {
           const { error } = await supabase.from('pedido_items').delete().in('id', eliminadas)
           if (error) throw new Error(error.message)
         }
-        alert('¡Pedido actualizado con éxito!')
+        mostrarToast('¡Pedido actualizado con éxito!', 'success')
         router.push(`/pedido/${pedidoId}`)
       } catch (error) {
         const erroresRestauracion = await restaurarLineas()
-        alert(`No se pudo guardar el pedido. ${error instanceof Error ? error.message : ''} ${erroresRestauracion.length ? 'No se pudieron restaurar todas las líneas. Revisa el pedido: ' + erroresRestauracion.join(', ') : 'Se restauraron las líneas anteriores.'}`)
+        mostrarToast(`No se pudo guardar el pedido. ${error instanceof Error ? error.message : ''} ${erroresRestauracion.length ? 'No se pudieron restaurar todas las líneas. Revisa el pedido: ' + erroresRestauracion.join(', ') : 'Se restauraron las líneas anteriores.'}`, 'error')
       }
 
     } else {
@@ -270,7 +324,7 @@ function NuevoPedidoForm() {
         .single()
 
       if (pedidoError) {
-        alert('Error al crear pedido: ' + pedidoError.message)
+        mostrarToast('Error al crear pedido: ' + pedidoError.message, 'error')
         setCargando(false)
         return
       }
@@ -280,9 +334,9 @@ function NuevoPedidoForm() {
       )
       
       if (itemsError) {
-        alert('Error al guardar items: ' + itemsError.message)
+        mostrarToast('Error al guardar items: ' + itemsError.message, 'error')
       } else {
-        alert('¡Pedido guardado con éxito!')
+        mostrarToast('¡Pedido guardado con éxito!', 'success')
         router.push('/')
       }
     }
@@ -303,10 +357,10 @@ function NuevoPedidoForm() {
               <label className="text-sm font-medium text-gray-700 mb-1">Cliente</label>
               <select 
                 value={clienteId} 
-                onChange={(e) => setClienteId(e.target.value)}
+                onChange={(e) => void seleccionarCliente(e.target.value)}
                 className="border p-3 rounded-lg bg-white"
                 required
-                disabled={esEdicion}
+                disabled={esEdicion || revisandoCliente || cargandoPedido}
               >
                 <option value="">-- Seleccionar Cliente --</option>
                 {clientes.map(c => (
@@ -390,7 +444,7 @@ function NuevoPedidoForm() {
 
             <button 
               type="submit" 
-              disabled={cargando}
+              disabled={cargando || revisandoCliente || cargandoPedido}
               className="w-full bg-green-600 text-white py-4 rounded-lg font-bold text-lg hover:bg-green-700 transition disabled:opacity-50"
             >
               {cargando ? 'Guardando...' : esEdicion ? 'Actualizar Pedido' : 'Guardar Pedido'}

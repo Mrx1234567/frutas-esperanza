@@ -1,4 +1,5 @@
 'use client'
+import { useAvisos } from './Toast'
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -9,6 +10,7 @@ import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 
 export default function HomePage() {
+  const { mostrarToast, confirmar } = useAvisos()
   const router = useRouter()
   const supabase = createClient()
 
@@ -181,7 +183,7 @@ export default function HomePage() {
     setActualizandoEmbolsado(key)
     const { error } = await supabase.from('pedido_items').update({ embolsado: accion !== 'deshacer' }).in('id', idsActualizar)
     if (error) {
-      alert('No se pudo guardar el estado de embolsado: ' + error.message)
+      mostrarToast('No se pudo guardar el estado de embolsado: ' + error.message, 'error')
     } else {
       await cargarDatos()
     }

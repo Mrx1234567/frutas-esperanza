@@ -1,10 +1,12 @@
 'use client'
+import { useAvisos } from '../Toast'
 import { useEffect, useState } from 'react'
 import { createClient } from '../../lib/supabase/client'
 import ClientWrapper from '../ClientWrapper'
 import Link from 'next/link'
 
 export default function InventarioPage() {
+  const { mostrarToast, confirmar } = useAvisos()
   const [inventario, setInventario] = useState<any[]>([])
   const [loteActivo, setLoteActivo] = useState<any>(null)
   const [ventasPorProducto, setVentasPorProducto] = useState<{ [key: number]: number }>({})
@@ -76,10 +78,10 @@ export default function InventarioPage() {
   }
 
   async function iniciarNuevoLote() {
-    if (!confirm('¿Seguro que quieres iniciar un nuevo lote? Asegúrate de haber cerrado el anterior.')) return
+    if (!(await confirmar('¿Seguro que quieres iniciar un nuevo lote? Asegúrate de haber cerrado el anterior.'))) return
     setGuardando(true)
     const { data, error } = await supabase.from('lotes').insert([{ estado: 'abierto', notas: 'Lote creado' }]).select().single()
-    if (error) alert('Error: ' + error.message)
+    if (error) mostrarToast('Error: ' + error.message, 'error')
     else {
       setLoteActivo(data)
       setInventario([])
@@ -91,7 +93,7 @@ export default function InventarioPage() {
 
   async function agregarProducto(e: React.FormEvent) {
     e.preventDefault()
-    if (!loteActivo) return alert('Primero debes iniciar un lote.')
+    if (!loteActivo) return mostrarToast('Primero debes iniciar un lote.', 'warning')
     setGuardando(true)
 
     // 1. Crear o buscar el producto
@@ -108,7 +110,7 @@ export default function InventarioPage() {
       }]).select().single()
 
       if (errProd) {
-        alert('Error al crear producto: ' + errProd.message)
+        mostrarToast('Error al crear producto: ' + errProd.message, 'error')
         setGuardando(false)
         return
       }
@@ -120,7 +122,7 @@ export default function InventarioPage() {
     const cajasNuevas = (tipoCaja === 'completa' ? 1 : 0.5) * Number(cantidadCajas)
     const { data: itemExistente, error: buscarError } = await supabase.from('lote_items').select('*').eq('lote_id', loteActivo.id).eq('producto_id', prodData.id).maybeSingle()
     if (buscarError) {
-      alert('Error al buscar fruta existente: ' + buscarError.message)
+      mostrarToast('Error al buscar fruta existente: ' + buscarError.message, 'error')
       setGuardando(false)
       return
     }
@@ -143,9 +145,9 @@ export default function InventarioPage() {
       ? await supabase.from('lote_items').update(itemPayload).eq('id', itemExistente.id)
       : await supabase.from('lote_items').insert([itemPayload])
 
-    if (errItem) alert('Error al guardar en lote: ' + errItem.message)
+    if (errItem) mostrarToast('Error al guardar en lote: ' + errItem.message, 'error')
     else {
-      alert('¡Fruta agregada al lote!')
+      mostrarToast('¡Fruta agregada al lote!', 'success')
       setMostrarForm(false)
       setNuevoProdNombre('')
       setCostoCaja('')
@@ -189,7 +191,7 @@ export default function InventarioPage() {
     const suelto = precioSuelto.trim() === '' ? null : Number(precioSuelto)
     if (!Number.isFinite(precio) || precio <= 0 || !Number.isInteger(unidades) || unidades < 1 ||
       (suelto !== null && (!Number.isFinite(suelto) || suelto <= 0))) {
-      alert('Los precios deben ser mayores que cero y las unidades un entero mayor o igual a 1.')
+      mostrarToast('Los precios deben ser mayores que cero y las unidades un entero mayor o igual a 1.', 'warning')
       return
     }
     setGuardando(true)
@@ -201,7 +203,7 @@ export default function InventarioPage() {
         precio_unitario: suelto
       }).eq('id', productoVenta.id)
       if (error) {
-        alert('No se pudo guardar el precio de venta: ' + error.message)
+        mostrarToast('No se pudo guardar el precio de venta: ' + error.message, 'error')
         return
       }
       setProductoVenta(null)
@@ -216,14 +218,14 @@ export default function InventarioPage() {
     if (!editandoItem) return
     const nuevoValor = Number(editCostoCaja)
     if (!Number.isFinite(nuevoValor) || nuevoValor <= 0) {
-      alert('Ingresa un costo total mayor que cero.')
+      mostrarToast('Ingresa un costo total mayor que cero.', 'warning')
       return
     }
     setGuardando(true)
     try {
       const { error } = await supabase.from('lote_items').update({ costo_caja: nuevoValor }).eq('id', editandoItem.id)
       if (error) {
-        alert('Error al actualizar el precio: ' + error.message)
+        mostrarToast('Error al actualizar el precio: ' + error.message, 'error')
         return
       }
       setEditandoItem(null)
@@ -244,7 +246,7 @@ export default function InventarioPage() {
   }
 
   async function finalizarEliminacion(item: any) {
-    if (!confirm(`¿Eliminar ${item.productos.nombre} del lote? Se quitará su entrada de inventario.`)) return
+    if (!(await confirmar(`¿Eliminar ${item.productos.nombre} del lote? Se quitará su entrada de inventario.`))) return
     const asociados = await consultarPedidosAsociados(item)
     if (asociados.length) {
       setFrutaPendiente(item)
@@ -269,14 +271,14 @@ export default function InventarioPage() {
         await finalizarEliminacion(item)
       }
     } catch (error) {
-      alert('No se pudo eliminar la fruta: ' + (error instanceof Error ? error.message : 'Error desconocido'))
+      mostrarToast('No se pudo eliminar la fruta: ' + (error instanceof Error ? error.message : 'Error desconocido'), 'error')
     } finally {
       setGuardando(false)
     }
   }
 
   async function quitarProductoPedido(itemPedidoId: number) {
-    if (!frutaPendiente || !confirm('¿Quitar este producto del pedido? El total del pedido cambiará.')) return
+    if (!frutaPendiente || !(await confirmar('¿Quitar este producto del pedido? El total del pedido cambiará.'))) return
     setGuardando(true)
     try {
       const { error } = await supabase.from('pedido_items').delete().eq('id', itemPedidoId)
@@ -286,7 +288,7 @@ export default function InventarioPage() {
       await cargarDatos()
       if (!asociados.length) await finalizarEliminacion(frutaPendiente)
     } catch (error) {
-      alert('No se pudo completar la operación: ' + (error instanceof Error ? error.message : 'Error desconocido'))
+      mostrarToast('No se pudo completar la operación: ' + (error instanceof Error ? error.message : 'Error desconocido'), 'error')
     } finally {
       setGuardando(false)
     }
@@ -305,7 +307,7 @@ export default function InventarioPage() {
       tipo_caja: Number(editCajas) === 0.5 ? 'media' : 'completa'
     }).eq('id', editandoItem.id)
 
-    if (error) alert('Error al actualizar: ' + error.message)
+    if (error) mostrarToast('Error al actualizar: ' + error.message, 'error')
     else {
       setEditandoItem(null)
       cargarDatos()
@@ -314,13 +316,13 @@ export default function InventarioPage() {
   }
 
   async function cerrarLote() {
-    if (!confirm('¿Estás seguro de cerrar este lote? Ya no podrás agregar pedidos a este ciclo.')) return
+    if (!(await confirmar('¿Estás seguro de cerrar este lote? Ya no podrás agregar pedidos a este ciclo.'))) return
     setGuardando(true)
     const { error } = await supabase.from('lotes').update({ estado: 'cerrado' }).eq('id', loteActivo.id)
     
-    if (error) alert('Error al cerrar: ' + error.message)
+    if (error) mostrarToast('Error al cerrar: ' + error.message, 'error')
     else {
-      alert('Lote cerrado con éxito.')
+      mostrarToast('Lote cerrado con éxito.', 'success')
       window.location.reload()
     }
     setGuardando(false)
